@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bathroom Showroom Price Kiosk - Interactive</title>
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Lucide icons for visual elements -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom styles to enhance visual appeal */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7fafc; /* Light gray background */
+        }
+        .card {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            transition: transform 0.3s ease;
+        }
+        .pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        /* Styles for the interactive dots (Hotspots) */
+        .hotspot-dot {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background-color: #ef4444; /* Red dot */
+            border-radius: 50%;
+            border: 3px solid white;
+            transform: translate(-50%, -50%); /* Center the dot exactly on the coordinate */
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.5);
+            animation: bounce 1s infinite alternate;
+            z-index: 10; /* Ensure dot is on top of the image */
+        }
+        @keyframes bounce {
+            from { transform: translate(-50%, -50%) scale(1); }
+            to { transform: translate(-50%, -50%) scale(1.15); }
+        }
+        /* Cursor change in edit mode */
+        .edit-mode-cursor {
+            cursor: crosshair !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 md:p-8 bg-gray-100">
+
+    <div id="app" class="w-full max-w-6xl bg-white card rounded-3xl p-6 md:p-10">
+        
+        <!-- Staff Mode Entry/Exit Button (NOW A DIRECT TOGGLE) -->
+        <button id="staffModeToggle" onclick="toggleStaffMode()" 
+                class="fixed bottom-4 left-4 z-50 p-3 rounded-xl shadow-lg transition duration-300 transform hover:scale-105 active:scale-95 text-white bg-yellow-600 hover:bg-yellow-700 font-bold flex items-center">
+            <span id="staffModeText">STAFF EDIT</span> 
+            <i data-lucide="wrench" id="staffModeIcon" class="w-6 h-6 inline-block ml-1"></i>
+        </button>
+
+        <!-- Edit Mode Panel (Initially Hidden) -->
+        <div id="editModePanel" class="hidden fixed inset-0 z-40 bg-gray-900 bg-opacity-95 p-4 overflow-y-auto">
+            <h2 class="text-3xl font-extrabold text-white mb-6 border-b border-gray-700 pb-2 flex items-center justify-between">
+                <span class="flex items-center"><i data-lucide="wrench" class="w-8 h-8 mr-3 text-yellow-400"></i> Staff Edit Mode</span>
+                <button onclick="exitStaffMode(true)" class="text-gray-300 hover:text-white transition duration-200">
+                    <i data-lucide="x" class="w-8 h-8"></i>
+                </button>
+            </h2>
+
+            <!-- Currently Editing Package Info -->
+            <div class="bg-gray-800 p-6 rounded-xl shadow-xl mb-6">
+                <p class="text-lg font-bold text-yellow-400">Editing Package:</p>
+                <p id="edit-package-name" class="text-2xl font-extrabold text-white"></p>
+                <p class="text-sm text-gray-400 mt-2">Changes are saved automatically to your device's local storage.</p>
+                <p class="text-xs text-gray-500 mt-2">NOTE: The name above must be written exactly onto the NFC tag!</p>
+            </div>
+            
+            <!-- NEW: Package Details Form -->
+            <div class="bg-white p-6 rounded-xl shadow-xl mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">Display & Image Details</h3>
+                <form id="detailsForm" onsubmit="event.preventDefault(); savePackageDetails();">
+                    <div class="space-y-4">
+                        <div>
+                            <label for="editDescriptionInput" class="block text-sm font-medium text-gray-700">Display Description</label>
+                            <textarea id="editDescriptionInput" rows="2" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                        </div>
+                        <div>
+                            <label for="editImageUrlInput" class="block text-sm font-medium text-gray-700">Image URL / Path (e.g., ./display.jpg)</label>
+                            <input type="text" id="editImageUrlInput" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl mt-4 transition duration-150">
+                        Save Display Details
+                    </button>
+                </form>
+            </div>
+            
+            <!-- Component Edit Form -->
+            <div class="bg-white p-6 rounded-xl shadow-xl">
+                <h3 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">Add/Edit Component</h3>
+                
+                <form id="componentForm" onsubmit="event.preventDefault(); saveComponent();">
+                    <input type="hidden" id="componentIndex">
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="col-span-1 md:col-span-2">
+                            <label for="nameInput" class="block text-sm font-medium text-gray-700">Description</label>
+                            <input type="text" id="nameInput" required class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                        
+                        <div>
+                            <label for="quantityInput" class="block text-sm font-medium text-gray-700">Amount (QTY)</label>
+                            <input type="number" id="quantityInput" min="1" value="1" required class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                        
+                        <div>
+                            <label for="priceInput" class="block text-sm font-medium text-gray-700">RRP (£)</label>
+                            <input type="number" id="priceInput" min="0" step="1" required class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                    </div>
+                    
+                    <h4 class="text-lg font-bold text-gray-800 mt-6 mb-2 flex items-center">
+                        <i data-lucide="map-pin" class="w-5 h-5 mr-2 text-indigo-500"></i> Hotspot Coordinates (Click on Image)
+                    </h4>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="xCoordInput" class="block text-sm font-medium text-gray-700">X-Coordinate (%)</label>
+                            <input type="number" id="xCoordInput" min="0" max="100" step="0.1" placeholder="0-100" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                        
+                        <div>
+                            <label for="yCoordInput" class="block text-sm font-medium text-gray-700">Y-Coordinate (%)</label>
+                            <input type="number" id="yCoordInput" min="0" max="100" step="0.1" placeholder="0-100" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <div id="coordInstructions" class="mt-2 text-sm text-indigo-600 font-medium">
+                        Click the display image to automatically set the X and Y coordinates above.
+                    </div>
+                    
+                    <button type="submit" id="saveComponentButton" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl mt-6 transition duration-150">
+                        <span id="saveButtonText">Add New Component</span>
+                    </button>
+                    <button type="button" id="cancelEditButton" onclick="resetForm()" class="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-4 rounded-xl mt-2 transition duration-150 hidden">
+                        Cancel Edit
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Product Display Area -->
+        <div id="productDisplay">
+            
+            <header class="text-center mb-6">
+                 <div class="flex items-center justify-center space-x-2 text-indigo-600">
+                    <i data-lucide="scan" class="w-8 h-8 md:w-10 md:h-10"></i>
+                    <h1 id="display-name-header" class="text-3xl md:text-4xl font-extrabold text-gray-800">Loading Display Details...</h1>
+                </div>
+                <p class="mt-2 text-lg text-gray-500" id="tap-instruction">Tap an item below to see its exact location and RRP.</p>
+            </header>
+
+            <!-- Flex container for image and text details -->
+            <div class="flex flex-col md:flex-row md:space-x-8">
+
+                <!-- Display Image & Price Block (100% width on mobile, 60% on desktop) -->
+                <div class="md:w-3/5 mb-6 md:mb-0 space-y-4">
+                    
+                    <!-- Interactive Image Container (Natural Aspect Ratio) -->
+                    <div id="image-container" class="relative w-full rounded-xl bg-gray-200 overflow-hidden">
+                        
+                        <!-- Image Element - Populated by JS -->
+                        <img id="display-image" src="" alt="Display Package Image" class="w-full h-auto object-cover rounded-xl"
+                             onerror="this.classList.add('hidden'); document.getElementById('image-placeholder').classList.remove('hidden');">
+                        
+                        <!-- Placeholder if image fails or URL is missing -->
+                        <div id="image-placeholder" class="text-gray-500 text-center absolute inset-0 flex items-center justify-center p-4 hidden">
+                            <div class="max-w-xs">
+                                <i data-lucide="image-off" class="w-8 h-8 mx-auto mb-2"></i>
+                                <p>No Display Image Found (display.jpg missing?)</p>
+                                <p class="text-xs mt-1">Tag: <span id="display-sku" class="font-mono text-sm"></span></p>
+                            </div>
+                        </div>
+
+                        <!-- Hotspot Layer - Where the dots are drawn -->
+                        <div id="hotspot-layer" class="absolute inset-0 pointer-events-none">
+                            <!-- Dots (hotspot-dot elements) will be added here dynamically -->
+                        </div>
+                    </div>
+                    
+                    <div class="bg-red-50 p-4 rounded-xl text-center">
+                        <p class="text-sm font-medium text-red-700" id="priceSourceText">Official Showroom Package Price:</p>
+                        <p id="display-price" class="text-5xl font-extrabold text-red-700 pulse">£0</p>
+                    </div>
+                    
+                    <div class="bg-gray-50 p-4 rounded-xl">
+                        <p class="text-sm font-medium text-gray-700">Display Description:</p>
+                        <p id="display-description" class="text-gray-600 italic text-sm"></p>
+                    </div>
+                </div>
+
+                <!-- Product Text Details & Components List (40% width on desktop) -->
+                <div class="md:w-2/5 space-y-4">
+                   
+                    <div class="bg-white p-4 rounded-xl border border-gray-200">
+                        <p class="text-lg font-bold text-gray-800 mb-2 flex items-center">
+                            <i data-lucide="check-square" class="w-5 h-5 mr-2 text-green-500"></i>
+                            Key Components Included 
+                            <span id="editControls" class="hidden ml-auto">
+                                <button onclick="openComponentForm()" class="text-sm text-indigo-600 hover:text-indigo-800 font-medium ml-3">
+                                    <i data-lucide="plus" class="w-4 h-4 inline-block mr-1"></i> Add Item
+                                </button>
+                            </span>
+                        </p>
+                        <ul id="display-components" class="text-gray-700 space-y-2 ml-2">
+                            <!-- Header Row -->
+                            <li class="grid grid-cols-12 font-semibold border-b pb-1 mb-1 text-xs text-gray-500">
+                                <span class="col-span-1">QTY</span>
+                                <span class="col-span-6">Description</span>
+                                <span class="col-span-3 text-right">RRP</span>
+                                <span id="actionsHeader" class="col-span-2 text-right hidden">Actions</span>
+                            </li>
+                            <!-- Components will be populated here as clickable items -->
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-6 pt-4 border-t text-sm text-gray-500 italic">
+                <p id="disclaimerText">This is the official price for the current display package. Prices for individual components are RRP estimates. Click an item to locate it on the display image.</p>
+                <div id="display-sources" class="mt-2 text-xs"></div>
+            </div>
+        </div>
+
+        <!-- Message Box/Error Display -->
+        <div id="messageBox" class="hidden mt-6 p-4 rounded-xl text-center">
+        </div>
+
+    </div>
+
+    <script type="module">
+        // --- DOM Elements (Must be defined first) ---
+        const staffModeToggle = document.getElementById('staffModeToggle');
+        const staffModeText = document.getElementById('staffModeText');
+        const appContainer = document.getElementById('app');
+        const productDisplay = document.getElementById('productDisplay');
+        const messageBox = document.getElementById('messageBox');
+        const hotspotLayer = document.getElementById('hotspot-layer'); 
+        const imageContainer = document.getElementById('image-container');
+
+        // Product display elements
+        const displayNameHeader = document.getElementById('display-name-header');
+        const displayPrice = document.getElementById('display-price');
+        const displayDescription = document.getElementById('display-description');
+        const displaySku = document.getElementById('display-sku');
+        const displayComponents = document.getElementById('display-components');
+        const displaySources = document.getElementById('display-sources');
+        const disclaimerText = document.getElementById('disclaimerText');
+        const priceSourceText = document.getElementById('priceSourceText');
+        const displayImage = document.getElementById('display-image');
+        const imagePlaceholder = document.getElementById('image-placeholder');
+        const editControls = document.getElementById('editControls');
+        const actionsHeader = document.getElementById('actionsHeader');
+        const tapInstruction = document.getElementById('tap-instruction');
+        
+        // Edit mode elements
+        const editModePanel = document.getElementById('editModePanel');
+        const staffModeIcon = document.getElementById('staffModeIcon');
+        const editPackageName = document.getElementById('edit-package-name');
+        const componentForm = document.getElementById('componentForm');
+        const componentIndex = document.getElementById('componentIndex');
+        const nameInput = document.getElementById('nameInput');
+        const quantityInput = document.getElementById('quantityInput');
+        const priceInput = document.getElementById('priceInput');
+        const xCoordInput = document.getElementById('xCoordInput');
+        const yCoordInput = document.getElementById('yCoordInput');
+        const saveComponentButton = document.getElementById('saveComponentButton');
+        const cancelEditButton = document.getElementById('cancelEditButton');
+        const editDescriptionInput = document.getElementById('editDescriptionInput');
+        const editImageUrlInput = document.getElementById('editImageUrlInput');
+
+
+        // --- Global state & Configuration ---
+        let allDisplayData = null; 
+        let currentPackageKey = null;
+        let currentPackage = null;
+        let currentActiveItem = null; // Tracks the currently highlighted list item
+        let isEditMode = false;
+        
+        // --- Mock Data (Used if Local Storage is empty or for first load) ---
+        const MOCK_DATA = {
+            "The Contemporary Oasis Display": {
+                packageName: "The Contemporary Oasis Display",
+                totalPriceGBP: 3599, 
+                description: "A sleek, minimalist suite featuring matte black finishes and rimless ceramics, perfect for modern urban living.",
+                imageUrl: "./display.jpg", 
+                components: [
+                    { name: "Matte Black Wall-Hung Vanity (1200mm)", priceGBP: 1250, quantity: 1, points: [{x: 55, y: 70}] }, 
+                    { name: "Squared Matte Black Drawer Handles", priceGBP: 120, quantity: 4, points: [{x: 40, y: 75}, {x: 70, y: 75}, {x: 40, y: 85}, {x: 70, y: 85}] }, 
+                    { name: "Tall Profile Basin Mixer Tap", priceGBP: 300, quantity: 1, points: [{x: 55, y: 50}] }, 
+                    { name: "Frameless Walk-In Shower Screen (1400mm)", priceGBP: 800, quantity: 1, points: [{x: 20, y: 40}, {x: 20, y: 80}] }, 
+                    { name: "Rimless Close Coupled Toilet", priceGBP: 550, quantity: 1, points: [{x: 85, y: 85}] },
+                ]
+            },
+            "Victorian Elegance Suite": {
+                packageName: "Victorian Elegance Suite",
+                totalPriceGBP: 5800,
+                description: "A luxurious traditional suite with high-level cisterns and a freestanding roll-top bath.",
+                imageUrl: "https://placehold.co/600x450/964B00/ffffff?text=Victorian+Roll-Top+Bath+Display",
+                components: [
+                    { name: "Freestanding Roll-Top Bath", priceGBP: 2200, quantity: 1, points: [{x: 35, y: 85}] },
+                    { name: "High-Level Cistern and Pan", priceGBP: 950, quantity: 1, points: [{x: 80, y: 50}] },
+                    { name: "Double Pedestal Wash Basin", priceGBP: 1100, quantity: 1, points: [{x: 55, y: 65}] },
+                ]
+            }
+        };
+
+        // --- Persistence Logic ---
+
+        /** Calculates total price and saves the current package data structure back to localStorage. */
+        const saveDisplayDataToLocalStorage = () => {
+            try {
+                if (currentPackage && currentPackageKey) {
+                    // Recalculate the total price before saving
+                    currentPackage.totalPriceGBP = currentPackage.components.reduce((sum, c) => sum + (c.priceGBP * c.quantity), 0);
+                    
+                    const savedData = JSON.parse(localStorage.getItem('showroomData') || '{}');
+                    savedData[currentPackageKey] = currentPackage;
+                    localStorage.setItem('showroomData', JSON.stringify(savedData));
+                    
+                    // Update global state and re-render the display
+                    allDisplayData[currentPackageKey] = currentPackage; 
+                    updateProductDisplay(currentPackage);
+                    console.log(`Package '${currentPackageKey}' saved locally.`);
+                }
+            } catch (e) {
+                console.error("Error saving data to local storage:", e);
+                if(isEditMode) alert('Error saving data. Local storage may be full.');
+            }
+        };
+
+        /**
+         * Merges the hardcoded MOCK_DATA with any locally saved edits.
+         * Sets the global allDisplayData object.
+         */
+        const loadDisplayData = async () => {
+             // 1. Start with Mock Data
+             let initialData = MOCK_DATA;
+             
+             // 2. Load Local Storage Data (Overrides Mock Data)
+             try {
+                const localData = JSON.parse(localStorage.getItem('showroomData') || '{}');
+                // Merge local data (user edits) over initial/mock data
+                allDisplayData = { ...initialData, ...localData };
+                console.log("Display data loaded and merged from local storage.");
+             } catch(e) {
+                 console.error("Error parsing local storage data. Using only initial data.", e);
+                 allDisplayData = initialData;
+             }
+        }
+
+        // --- Hotspot Logic ---
+
+        /** Clears all dots from the image and removes highlight from the list item. */
+        const clearHotspots = () => {
+            hotspotLayer.innerHTML = '';
+            if (currentActiveItem) {
+                currentActiveItem.classList.remove('bg-yellow-100', 'ring-2', 'ring-yellow-500');
+                currentActiveItem = null;
+            }
+        };
+
+        /**
+         * Renders hotspot dots on the image based on percentage coordinates.
+         * @param {Array<Object>} points Array of {x: number, y: number} coordinates.
+         * @param {HTMLElement} listItemElement The list item that was clicked.
+         */
+        const renderHotspots = (points, listItemElement) => {
+            // In edit mode, clicking shows the coordinates in the form, but doesn't toggle
+            if (isEditMode) {
+                return; 
+            }
+            
+            // View Mode Logic (Customer View)
+            if (currentActiveItem === listItemElement) {
+                clearHotspots();
+                return;
+            }
+
+            clearHotspots();
+            messageBox.classList.add('hidden');
+
+            if (!points || points.length === 0) {
+                console.log('No specific location points available for this component.');
+                return;
+            }
+
+            points.forEach(point => {
+                if (point.x !== undefined && point.y !== undefined) {
+                    const dot = document.createElement('div');
+                    dot.className = 'hotspot-dot';
+                    dot.style.left = `${point.x}%`;
+                    dot.style.top = `${point.y}%`;
+                    hotspotLayer.appendChild(dot);
+                }
+            });
+            
+            listItemElement.classList.add('bg-yellow-100', 'ring-2', 'ring-yellow-500');
+            currentActiveItem = listItemElement;
+        };
+
+
+        // --- UI & Helper Functions ---
+        
+        const formatPrice = (value) => {
+            if (typeof value === 'number' && !isNaN(value)) {
+                return new Intl.NumberFormat('en-GB', {
+                    style: 'currency',
+                    currency: 'GBP',
+                    minimumFractionDigits: 0, 
+                    maximumFractionDigits: 0
+                }).format(value);
+            }
+            return 'N/A';
+        };
+
+        const showMessage = (message, type = 'info') => {
+            let classes = '';
+            if (type === 'error') {
+                classes = 'bg-red-100 text-red-700 border border-red-300';
+            } else {
+                 classes = 'bg-blue-100 text-blue-700 border border-blue-300';
+            }
+            
+            productDisplay.classList.add('hidden');
+            
+            messageBox.className = classes + ' mt-6 p-4 rounded-xl text-center';
+            messageBox.innerHTML = message;
+            
+            messageBox.classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        const updateProductDisplay = (data) => {
+            messageBox.classList.add('hidden');
+            clearHotspots(); 
+            
+            // Update Global state
+            currentPackage = data;
+            currentPackageKey = data.packageId || data.packageName;
+
+            // Update Header and main details
+            displayNameHeader.textContent = data.packageName || 'Display Details';
+            displayPrice.textContent = formatPrice(data.totalPriceGBP) || '£0';
+            displayDescription.textContent = data.description || 'No description available.';
+            displaySku.textContent = currentPackageKey || 'N/A';
+            
+            // Toggle visibility of tap instruction based on component count
+            if (data.components && data.components.length > 0) {
+                 tapInstruction.classList.remove('hidden');
+            } else {
+                 tapInstruction.classList.add('hidden');
+            }
+            
+            // --- Image Handling ---
+            if (data.imageUrl && data.imageUrl.length > 0) {
+                displayImage.src = data.imageUrl;
+                displayImage.classList.remove('hidden');
+                imagePlaceholder.classList.add('hidden');
+            } else {
+                displayImage.src = '';
+                displayImage.classList.add('hidden');
+                imagePlaceholder.classList.remove('hidden');
+            }
+
+            // Update Edit Mode visibility
+            if (isEditMode) {
+                editControls.classList.remove('hidden');
+                actionsHeader.classList.remove('hidden');
+                imageContainer.classList.add('edit-mode-cursor');
+            } else {
+                editControls.classList.add('hidden');
+                actionsHeader.classList.add('hidden');
+                imageContainer.classList.remove('edit-mode-cursor');
+            }
+
+            // Static text updates
+            priceSourceText.textContent = "Official Showroom Package Price:";
+            disclaimerText.textContent = "Prices for individual components are RRP estimates. Click an item to locate it on the display image.";
+            displaySources.innerHTML = `<p class="font-semibold mt-3 text-green-700">Source: Showroom Price List</p>`;
+
+            // Populate Component List
+            displayComponents.innerHTML = `
+                <li class="grid grid-cols-12 font-semibold border-b pb-1 mb-1 text-xs text-gray-500">
+                    <span class="col-span-1">QTY</span>
+                    <span class="col-span-6">Description</span>
+                    <span class="col-span-3 text-right">RRP</span>
+                    <span id="actionsHeader" class="col-span-2 text-right ${isEditMode ? '' : 'hidden'}">Actions</span>
+                </li>
+            `;
+            
+            const components = data.components || [];
+            if (components.length === 0) {
+                 displayComponents.innerHTML += `<li class="py-4 text-center text-gray-400 italic col-span-12">No components defined for this display.</li>`;
+            }
+
+            components.forEach((c, index) => {
+                const listItem = document.createElement('li');
+                // Ensure points are always defined as an array for JSON safety
+                const pointsData = JSON.stringify(c.points || []); 
+                
+                listItem.className = 'component-item grid grid-cols-12 border-b border-gray-100 py-2 cursor-pointer hover:bg-gray-50 transition duration-150 rounded-lg p-1 -mx-1';
+                listItem.setAttribute('data-points', pointsData);
+                listItem.setAttribute('data-index', index);
+
+                listItem.innerHTML = `
+                    <span class="col-span-1 font-bold text-gray-800">${c.quantity || 1}</span>
+                    <span class="col-span-6 text-gray-700">${c.name}</span>
+                    <span class="col-span-3 text-right font-medium text-gray-900">${formatPrice(c.priceGBP)}</span>
+                    <span class="col-span-2 text-right flex items-center justify-end space-x-2">
+                        <button onclick="editComponent(${index})" title="Edit Item" class="text-indigo-500 hover:text-indigo-700 ${isEditMode ? '' : 'hidden'}"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                        <button onclick="deleteComponent(${index})" title="Delete Item" class="text-red-500 hover:text-red-700 ${isEditMode ? '' : 'hidden'}"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </span>
+                `;
+                
+                // Add click listener for hotspot preview (always active, but passive in edit mode)
+                listItem.addEventListener('click', (event) => {
+                    // Prevent edit/delete buttons from triggering the hotspot view
+                    if (event.target.closest('button')) return;
+
+                    if (!isEditMode) {
+                        const pointsString = event.currentTarget.getAttribute('data-points');
+                        try {
+                            const points = JSON.parse(pointsString);
+                            renderHotspots(points, event.currentTarget);
+                        } catch (e) {
+                            console.error("Failed to parse component points:", e);
+                        }
+                    } else {
+                        // In edit mode, clicking the list item opens the edit form
+                        editComponent(index);
+                    }
+                });
+
+                displayComponents.appendChild(listItem);
+            });
+            
+            productDisplay.classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        const createNewPackage = (packageName) => {
+            currentPackageKey = packageName;
+            currentPackage = {
+                packageName: packageName,
+                totalPriceGBP: 0,
+                description: "New package created. Click 'Add Item' to start defining components.",
+                imageUrl: "./display.jpg", // Use the default image link
+                components: [],
+                packageId: packageName
+            };
+            // Save the blank structure immediately so the package exists in local storage
+            saveDisplayDataToLocalStorage(); 
+            // The call to saveDisplayDataToLocalStorage will also call updateProductDisplay(currentPackage);
+        };
+
+        // --- Edit Mode Functions ---
+
+        window.toggleStaffMode = () => {
+            if (isEditMode) {
+                exitStaffMode(true); 
+            } else {
+                enterStaffMode();
+            }
+        };
+
+        const enterStaffMode = () => {
+            
+            if (!currentPackage) {
+                // If no package is loaded (e.g., opening the file for the first time without query)
+                const newId = prompt("No package loaded. Enter a unique name for the NEW Display Package (This name will be written on the NFC tag):");
+                if (!newId || newId.trim() === '') {
+                    alert("Package creation cancelled. Exiting Edit Mode.");
+                    return;
+                }
+                // --- Critical Fix: Create Package and remove the immediate blocking alert ---
+                createNewPackage(newId.trim()); 
+                // The new package is created and saved. Now proceed directly to the UI.
+            }
+            
+            isEditMode = true;
+            
+            // --- VISUAL TRANSITION START (Crucial for reliable local rendering) ---
+            editModePanel.classList.remove('hidden'); // 1. Show edit panel FIRST
+            appContainer.classList.add('hidden'); // 2. Then hide customer view
+            
+            // ICON/BUTTON UPDATE 
+            staffModeText.textContent = 'EXIT EDIT';
+            staffModeIcon.setAttribute('data-lucide', 'x-circle');
+            staffModeToggle.classList.remove('bg-yellow-600', 'hover:bg-yellow-700', 'bg-indigo-600', 'hover:bg-indigo-700');
+            staffModeToggle.classList.add('bg-red-600', 'hover:bg-red-700');
+
+            // Update panel details
+            editPackageName.textContent = currentPackage.packageName || currentPackage.packageId || 'Package Details';
+            
+            // Populate new Package Details form fields
+            editDescriptionInput.value = currentPackage.description || '';
+            editImageUrlInput.value = currentPackage.imageUrl || '';
+            
+            // Re-render the display area to show edit controls over the top
+            updateProductDisplay(currentPackage);
+            
+            // Initialize the image click listener
+            initImageClick();
+            
+            // Re-render all Lucide icons (especially those inside the now-visible panel)
+            lucide.createIcons();
+        };
+
+        window.exitStaffMode = (confirmExit = false) => {
+            if (confirmExit) {
+                const userConfirmed = confirm("Exit Edit Mode? Any unsaved changes on the component form will be lost. Ensure you've saved all components.");
+                if (!userConfirmed) return;
+            }
+            
+            isEditMode = false;
+            
+            // ICON/BUTTON UPDATE
+            staffModeText.textContent = 'STAFF EDIT';
+            staffModeIcon.setAttribute('data-lucide', 'wrench');
+            staffModeToggle.classList.remove('bg-red-600', 'hover:bg-red-700');
+            staffModeToggle.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
+            
+            editModePanel.classList.add('hidden');
+            appContainer.classList.remove('hidden');
+            
+            // Re-render the display to remove edit controls and clear form
+            if (currentPackage) updateProductDisplay(currentPackage);
+            resetForm(); 
+            
+            // Remove image click listener
+            imageContainer.removeEventListener('click', handleImageClick);
+            console.log("Exited Edit Mode.");
+        };
+        
+        window.savePackageDetails = () => {
+            if (!currentPackage) return;
+            
+            // This is critical for updating the customer view immediately
+            currentPackage.description = editDescriptionInput.value.trim();
+            currentPackage.imageUrl = editImageUrlInput.value.trim();
+            
+            saveDisplayDataToLocalStorage();
+            alert('Display details saved successfully! Refreshing preview.');
+        };
+
+        const handleImageClick = (event) => {
+            if (!isEditMode) return; // Only capture clicks in edit mode
+
+            // Calculate percentage based on click location
+            const rect = event.currentTarget.getBoundingClientRect();
+            const x = (event.clientX - rect.left) / rect.width * 100;
+            const y = (event.clientY - rect.top) / rect.height * 100;
+
+            // Populate form fields with precise, rounded coordinates
+            xCoordInput.value = x.toFixed(1);
+            yCoordInput.value = y.toFixed(1);
+
+            // Optional: Briefly flash a marker to confirm the click location
+            const tempDot = document.createElement('div');
+            tempDot.className = 'hotspot-dot';
+            tempDot.style.left = `${x}%`;
+            tempDot.style.top = `${y}%`;
+            hotspotLayer.appendChild(tempDot);
+            setTimeout(() => hotspotLayer.removeChild(tempDot), 500);
+        };
+
+        const initImageClick = () => {
+            // Ensure the image click listener is only active when in edit mode
+            imageContainer.removeEventListener('click', handleImageClick);
+            imageContainer.addEventListener('click', handleImageClick);
+        };
+        
+        window.openComponentForm = () => {
+            resetForm();
+            // Scroll to form 
+            editModePanel.scrollTop = 0;
+        };
+
+        window.editComponent = (index) => {
+            const component = currentPackage.components[index];
+            if (!component) return;
+
+            // Populate form fields
+            componentIndex.value = index;
+            nameInput.value = component.name;
+            quantityInput.value = component.quantity;
+            priceInput.value = component.priceGBP;
+            
+            // Assume the user only wants to edit the first point for simplicity
+            if (component.points && component.points.length > 0) {
+                xCoordInput.value = component.points[0].x.toFixed(1);
+                yCoordInput.value = component.points[0].y.toFixed(1);
+                coordInstructions.textContent = "Current point loaded. Click image to update coordinates.";
+            } else {
+                xCoordInput.value = '';
+                yCoordInput.value = '';
+                coordInstructions.textContent = "No coordinates found. Click image to set a new point.";
+            }
+
+            // Change button text and show cancel button
+            saveComponentButton.textContent = 'Save Changes';
+            cancelEditButton.classList.remove('hidden');
+            
+            // Scroll to the top of the panel to see the form
+            editModePanel.scrollTop = 0;
+
+            // Immediately clear and show the specific points on the image for context
+            clearHotspots();
+            if (component.points) {
+                component.points.forEach(point => {
+                    const dot = document.createElement('div');
+                    dot.className = 'hotspot-dot';
+                    dot.style.left = `${point.x}%`;
+                    dot.style.top = `${point.y}%`;
+                    hotspotLayer.appendChild(dot);
+                });
+            }
+        };
+
+        window.resetForm = () => {
+            componentForm.reset();
+            componentIndex.value = '';
+            saveComponentButton.textContent = 'Add New Component';
+            cancelEditButton.classList.add('hidden');
+            coordInstructions.textContent = "Click the display image to automatically set the X and Y coordinates above.";
+            clearHotspots();
+            if (currentPackage) updateProductDisplay(currentPackage); // Re-render to show customer hotspots if needed
+        };
+
+        window.saveComponent = () => {
+            const index = componentIndex.value;
+            const name = nameInput.value.trim();
+            const quantity = parseInt(quantityInput.value);
+            const priceGBP = parseFloat(priceInput.value);
+            const x = parseFloat(xCoordInput.value);
+            const y = parseFloat(yCoordInput.value);
+
+            if (!name || isNaN(quantity) || isNaN(priceGBP) || quantity < 1 || priceGBP < 0) {
+                alert("Please ensure Description, Amount (QTY > 0), and RRP are valid.");
+                return;
+            }
+
+            // Prepare the new/updated component object
+            let newPoints = [];
+            // If coordinates are set, use them.
+            if (!isNaN(x) && !isNaN(y)) {
+                // For simplicity, we assume single point mapping, overwrite any existing points
+                newPoints = [{ x: x, y: y }];
+            } else if (index !== '') {
+                // If editing, preserve existing points if no new click was made
+                newPoints = currentPackage.components[index].points;
+            }
+
+            const newComponent = {
+                name: name,
+                quantity: quantity,
+                priceGBP: priceGBP,
+                points: newPoints
+            };
+
+            if (index !== '') {
+                // EDIT Existing Component
+                currentPackage.components[index] = newComponent;
+                console.log(`Component edited: ${name}`);
+            } else {
+                // ADD New Component
+                currentPackage.components.push(newComponent);
+                console.log(`Component added: ${name}`);
+            }
+
+            saveDisplayDataToLocalStorage();
+            resetForm();
+            // Manually re-hide the customer app container for the seamless edit view
+            appContainer.classList.add('hidden'); 
+            editModePanel.classList.remove('hidden');
+            alert('Component saved successfully!');
+        };
+        
+        window.deleteComponent = (index) => {
+            const componentName = currentPackage.components[index].name;
+            const userConfirmed = confirm(`Are you sure you want to delete "${componentName}" from the package?`);
+            
+            if (userConfirmed) {
+                currentPackage.components.splice(index, 1);
+                saveDisplayDataToLocalStorage();
+                resetForm();
+                
+                // Manually re-show the edit panel as updateProductDisplay also hides it
+                appContainer.classList.add('hidden');
+                editModePanel.classList.remove('hidden');
+                console.log(`Component deleted: ${componentName}`);
+            }
+        };
+
+
+        // --- Main Logic: Initialize App ---
+        const fetchProductData = async (query) => {
+            await loadDisplayData(); 
+            
+            productDisplay.classList.add('hidden');
+            messageBox.classList.add('hidden');
+            
+            const keys = Object.keys(allDisplayData || {});
+            const productQuery = query || keys[0]; // Use URL query OR the first available package
+
+            if (!productQuery) {
+                // If no packages exist at all (no mock data, no local data)
+                showMessage(
+                    `<i data-lucide="scan" class="w-8 h-8 inline-block mr-2"></i> 
+                    <span class="font-extrabold text-lg">READY FOR SETUP</span>
+                    <p class="mt-2 text-base">Click the 'STAFF EDIT' button below to create your first display package.</p>`, 
+                    'info'
+                );
+                currentPackage = null; 
+                return;
+            }
+
+            // Check the loaded price list for the package name
+            const internalData = allDisplayData[productQuery];
+            if (internalData) {
+                const formattedData = {
+                    ...internalData,
+                    packageId: productQuery, // Use the query as the ID
+                };
+                updateProductDisplay(formattedData);
+                return;
+            }
+            
+            // Item not found (This should only happen if a specific NFC tag is scanned for a deleted/uncreated package)
+            showMessage(
+                `<i data-lucide="circle-slash" class="w-5 h-5 inline-block mr-2"></i> 
+                Could not find details for <strong>${productQuery}</strong>. 
+                Click the 'STAFF EDIT' button to enter Edit Mode and create this package.`, 
+                'error'
+            );
+            currentPackage = null;
+        };
+
+        // Initialize App on Window Load
+        window.onload = () => {
+            lucide.createIcons();
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const packageId = urlParams.get('package');
+            
+            const initialQuery = packageId ? decodeURIComponent(packageId) : null; 
+            
+            fetchProductData(initialQuery);
+        };
+        
+    </script>
+</body>
+</html>
